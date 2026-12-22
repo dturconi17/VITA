@@ -1,16 +1,12 @@
 import { getConnection } from "../../../lib/sqlserver";
-import { createClient } from "@supabase/supabase-js";
-import { buildFiltroVendedores } from "@/lib/sql/filtros";
+import { buildFiltroSupervision } from "../../../lib/filtrosSupervision";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+
 
 // =====================================
 // 🟣 FILTRO VENDEDOR
 // =====================================
-export function buildFiltroVendedor(vendedor) {
+function buildFiltroVendedor(vendedor: string) {
   if (!vendedor || vendedor === "todo") return "";
 
   const limpio = vendedor
@@ -24,7 +20,7 @@ export function buildFiltroVendedor(vendedor) {
   `;
 }
 
-export function buildFiltroCanal(canal) {
+function buildFiltroCanal(canal: string) {
   if (!canal || canal === "todo") return "";
 
   const limpio = canal
@@ -41,7 +37,7 @@ export function buildFiltroCanal(canal) {
 // =====================================
 // 🚀 API
 // =====================================
-export async function GET(req) {
+export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
 
@@ -52,10 +48,7 @@ export async function GET(req) {
     const canal = searchParams.get("canal") || "todo";
 
     // 🔥 filtros dinámicos
-    const filtroSupervision = await buildFiltroVendedores({
-      supabase,
-      supervision,
-    });
+    const filtroSupervision = buildFiltroSupervision(supervision);
 
     const filtroVendedor = buildFiltroVendedor(vendedor);
     const filtroCanal = buildFiltroCanal(canal);
@@ -75,10 +68,11 @@ export async function GET(req) {
       console.log("Ejecutando consulta de clientes por mes con filtro:", filtroFinal);
       const result = await pool.request().query(`
         WITH tams AS (
-          SELECT 'TAM 2022/2023' as TAM, 2022 as anio_inicio UNION ALL
-          SELECT 'TAM 2023/2024', 2023 UNION ALL
-          SELECT 'TAM 2024/2025', 2024 UNION ALL
-          SELECT 'TAM 2025/2026', 2025
+    SELECT 'TAM 2022/2023' as TAM, 2022 as anio_inicio UNION ALL
+    SELECT 'TAM 2023/2024', 2023 UNION ALL
+    SELECT 'TAM 2024/2025', 2024 UNION ALL
+    SELECT 'TAM 2025/2026', 2025 UNION ALL
+    SELECT 'TAM 2026/2027', 2026
         ),
 
         meses AS (
@@ -120,11 +114,12 @@ export async function GET(req) {
             v.estado_factura = 'V'
             ${filtroFinal}
             AND v.TAM IN (
-              'TAM 2022/2023',  
-              'TAM 2023/2024',
-              'TAM 2024/2025',
-              'TAM 2025/2026'
-            )
+    'TAM 2022/2023',
+    'TAM 2023/2024',
+    'TAM 2024/2025',
+    'TAM 2025/2026',
+    'TAM 2026/2027'
+)
         ),
 
         clientes_mes AS (
@@ -133,24 +128,41 @@ export async function GET(req) {
           GROUP BY TAM, anio, mes
         ),
 
+        corte AS (
+          SELECT MAX(fecha_factura) AS ultima_fecha
+          FROM sales.v_venta_total
+          WHERE estado_factura = 'V'
+        ),
         final AS (
-          SELECT c.mes_tam, c.TAM, ISNULL(cm.clientes, 0) as clientes
-          FROM calendario c
-          LEFT JOIN clientes_mes cm
-            ON cm.TAM = c.TAM
-            AND cm.anio = c.anio
-            AND cm.mes = c.mes
-        )
+    SELECT
+        c.mes_tam,
+        c.TAM,
+        CASE
+            WHEN DATEFROMPARTS(c.anio, c.mes, 1)
+                 > CAST(GETDATE() AS DATE)
+                 OR corte.ultima_fecha IS NULL
+                 OR DATEFROMPARTS(c.anio, c.mes, 1) > corte.ultima_fecha
+            THEN NULL
+            ELSE ISNULL(cm.clientes, 0)
+        END as clientes
+    FROM calendario c
+    CROSS JOIN corte
+    LEFT JOIN clientes_mes cm
+        ON cm.TAM = c.TAM
+        AND cm.anio = c.anio
+        AND cm.mes = c.mes
+)
 
-        SELECT
-          mes_tam,
-          MAX(CASE WHEN TAM = 'TAM 2022/2023' THEN clientes END) as tam_2223,
-          MAX(CASE WHEN TAM = 'TAM 2023/2024' THEN clientes END) as tam_2324,
-          MAX(CASE WHEN TAM = 'TAM 2024/2025' THEN clientes END) as tam_2425,
-          MAX(CASE WHEN TAM = 'TAM 2025/2026' THEN clientes END) as tam_2526
-        FROM final
-        GROUP BY mes_tam
-        ORDER BY mes_tam
+SELECT
+    mes_tam,
+    MAX(CASE WHEN TAM = 'TAM 2022/2023' THEN clientes END) as tam_2223,
+    MAX(CASE WHEN TAM = 'TAM 2023/2024' THEN clientes END) as tam_2324,
+    MAX(CASE WHEN TAM = 'TAM 2024/2025' THEN clientes END) as tam_2425,
+    MAX(CASE WHEN TAM = 'TAM 2025/2026' THEN clientes END) as tam_2526,
+    MAX(CASE WHEN TAM = 'TAM 2026/2027' THEN clientes END) as tam_2627
+FROM final
+GROUP BY mes_tam
+ORDER BY mes_tam
       `);
 
       return Response.json(result.recordset);
@@ -176,12 +188,13 @@ export async function GET(req) {
           SELECT 12, 'Marzo', 3
         ),
 
-        tams AS (
-          SELECT 'TAM 2022/2023' as TAM, 2022 as anio_inicio, 1 as orden_tam UNION ALL
-          SELECT 'TAM 2023/2024', 2023, 2 UNION ALL
-          SELECT 'TAM 2024/2025', 2024, 3 UNION ALL
-          SELECT 'TAM 2025/2026', 2025, 4
-        ),
+tams AS (
+    SELECT 'TAM 2022/2023' as TAM, 2022 as anio_inicio, 1 as orden_tam UNION ALL
+    SELECT 'TAM 2023/2024', 2023, 2 UNION ALL
+    SELECT 'TAM 2024/2025', 2024, 3 UNION ALL
+    SELECT 'TAM 2025/2026', 2025, 4 UNION ALL
+    SELECT 'TAM 2026/2027', 2026, 5
+),
 
         clientes_mes AS (
           SELECT DISTINCT
@@ -252,15 +265,22 @@ export async function GET(req) {
           GROUP BY p.TAM, p.orden, p.mes_label, p.anio_real, p.mes_num
         )
 
-        SELECT
-          TAM,
-          orden,
-          mes_label,
-          anio_real,
-          DATEFROMPARTS(anio_real, mes_num, 1) as fecha_orden,
-          ISNULL(stickiness, 0) as stickiness
-        FROM stickiness_calc
-        ORDER BY orden, fecha_orden
+SELECT
+    TAM,
+    orden,
+    mes_label,
+    anio_real,
+    DATEFROMPARTS(anio_real, mes_num, 1) as fecha_orden,
+    ISNULL(stickiness, 0) as stickiness
+FROM stickiness_calc
+WHERE DATEFROMPARTS(anio_real, mes_num, 1)
+      <= CAST(GETDATE() AS DATE)
+  AND DATEFROMPARTS(anio_real, mes_num, 1) <= (
+      SELECT MAX(fecha_factura)
+      FROM sales.v_venta_total
+      WHERE estado_factura = 'V'
+  )
+ORDER BY orden, fecha_orden
       `);
 
       return Response.json(result.recordset);
@@ -403,13 +423,22 @@ ciudad_cliente
     // =====================================================
     // 🔹 KPIs
     // =====================================================
+    // dw.fact_ventas: no se ha validado la disponibilidad de los campos
+    // de sucursal, vendedor y canal. No devolver totales sin filtrar
+    // cuando el consumidor solicita un filtro.
+    if (filtroFinal.trim()) {
+      return Response.json(
+        { error: "Filtros no disponibles para este modo de ventas" },
+        { status: 400 }
+      );
+    }
+
     const kpisResult = await pool.request().query(`
       SELECT 
         COUNT(DISTINCT(nro_fac_ndc)) as cnt_facturas,
         COUNT(*) as transacciones,
         SUM(total_neto) as total_neto
       FROM dw.fact_ventas
-      ${filtro}
     `);
 
     if (modo !== "dashboard") {
@@ -424,7 +453,6 @@ ciudad_cliente
         CAST(fecha as date) as fecha,
         SUM(total_neto) as total_neto
       FROM dw.fact_ventas
-      ${filtro}
       GROUP BY CAST(fecha as date)
       ORDER BY fecha
     `);
@@ -437,7 +465,7 @@ ciudad_cliente
   } catch (error) {
     console.error(error);
     return Response.json(
-      { error: error.message },
+      { error: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     );
   }
