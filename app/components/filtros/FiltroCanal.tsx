@@ -9,39 +9,90 @@ type Canal = {
 type Props = {
   value: string;
   onChange: (value: string) => void;
+  supervision?: string;
 };
 
-export default function CanalFilter({ value, onChange }: Props) {
+export default function CanalFilter({
+  value,
+  onChange,
+  supervision = "todo",
+}: Props) {
+
   const [canales, setCanales] = useState<Canal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+
+    const controller = new AbortController();
+
     const fetchCanales = async () => {
       try {
         setLoading(true);
+        setError("");
 
-        const res = await fetch("/api/canales");
-        const data = await res.json();
+        const res = await fetch(
+          `/api/canales?supervision=${encodeURIComponent(supervision)}`,
+          { signal: controller.signal }
+        );
+
+        if (!res.ok) {
+          throw new Error("Error al cargar canales");
+        }
+
+        const data: Canal[] = await res.json();
 
         setCanales(data);
+
       } catch (err) {
-        setError("Error al cargar canales");
+
+        if (!controller.signal.aborted) {
+          setError("Error al cargar canales");
+        }
+
       } finally {
-        setLoading(false);
+
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+
       }
     };
 
     fetchCanales();
-  }, []);
+
+    return () => controller.abort();
+
+  }, [supervision]);
+
+  // Restablecer el canal si no pertenece
+  // a la supervisión seleccionada.
+
+  useEffect(() => {
+
+    if (
+      !loading &&
+      !error &&
+      value &&
+      !canales.some((c) => c.nombre_grupo === value)
+    ) {
+      onChange("");
+    }
+
+  }, [canales, value, loading, error, onChange]);
 
   if (loading) return <p>Cargando canales...</p>;
   if (error) return <p>{error}</p>;
 
   return (
     <div style={{ marginBottom: "1rem" }}>
-      <label style={{ display: "block", marginBottom: "0.5rem" }}>
-    
+
+      <label
+        style={{
+          display: "block",
+          marginBottom: "0.5rem",
+        }}
+      >
       </label>
 
       <select
@@ -57,11 +108,15 @@ export default function CanalFilter({ value, onChange }: Props) {
         <option value="">Todos los Canales</option>
 
         {canales.map((c) => (
-          <option key={c.nombre_grupo} value={c.nombre_grupo}>
+          <option
+            key={c.nombre_grupo}
+            value={c.nombre_grupo}
+          >
             {c.nombre_grupo}
           </option>
         ))}
       </select>
+
     </div>
   );
 }
