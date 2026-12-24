@@ -5,6 +5,9 @@ import { useMemo, useState } from "react";
 import Filtros from "./components/Filtros";
 import { useRetencion } from "./hooks/useRetencion";
 import type { ClienteMigracion } from "./types";
+import AccionComercial from "./components/AccionComercial";
+import layout from "./Migracion.module.css";
+import MatrizMigracion from "./components/MatrizMigracion";
 
 const ESTADOS = [
   "Cliente Nuevo",
@@ -30,6 +33,33 @@ const CICLOS = [
 const nf = new Intl.NumberFormat("es-AR");
 
 type Vista = "comercial" | "ciclo";
+
+type VistaReporte =
+  | Vista
+  | "comercial_matriz"
+  | "ciclo_matriz";
+
+const SOLAPAS: {
+  id: VistaReporte;
+  label: string;
+}[] = [
+  {
+    id: "comercial",
+    label: "Estados comerciales",
+  },
+  {
+    id: "ciclo",
+    label: "Ciclos de consumo",
+  },
+  {
+    id: "comercial_matriz",
+    label: "Estados comerciales (matriz)",
+  },
+  {
+    id: "ciclo_matriz",
+    label: "Ciclos de consumo (matriz)",
+  },
+];
 type CampoOrigen = "estado_origen" | "ciclo_origen";
 type CampoDestino = "estado_destino" | "ciclo_destino";
 
@@ -146,15 +176,19 @@ function AnalisisMigracion({
   desde,
   hasta,
   vista,
+  reporteVigente,
 }: {
   clientes: ClienteMigracion[];
   desde: string;
   hasta: string;
   vista: Vista;
+  reporteVigente: boolean;
 }) {
   const [seleccionado, setSeleccionado] = useState<string | null>(
     null
   );
+const [origenSeleccionado, setOrigenSeleccionado] =
+  useState<string | null>(null);
 
   const campoOrigen: CampoOrigen =
     vista === "comercial" ? "estado_origen" : "ciclo_origen";
@@ -233,17 +267,30 @@ function AnalisisMigracion({
 
   const migraron = totalSeleccionado - permanecen;
 
+// ==========================================
+// SELECCIÓN PARA ACCIÓN COMERCIAL
+// ==========================================
+
+const origenActivo =
+  desglose.find(
+    d => d.estado === origenSeleccionado
+  ) ?? null;
+
+const clientesAccion =
+  activo && origenActivo
+    ? activo.clientes.filter(
+        c =>
+          normalizar(c[campoOrigen]) ===
+          origenActivo.estado
+      )
+    : [];
+
+const cantidadClientesAccion =
+  clientesAccion.length;
+
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns:
-          "repeat(auto-fit, minmax(min(100%, 380px), 1fr))",
-        gap: 20,
-        marginTop: 22,
-        alignItems: "start",
-      }}
-    >
+    <div className={process.env.NODE_ENV === "development"
+      ? layout.grid : layout.gridSinAccion}>
       {/* MES DESTINO */}
       <section
         style={{
@@ -295,7 +342,15 @@ function AnalisisMigracion({
               <button
                 key={d.estado}
                 type="button"
-                onClick={() => setSeleccionado(d.estado)}
+                aria-pressed={estaSeleccionado}
+
+onClick={() => {
+  if (activo?.estado !== d.estado) {
+    setOrigenSeleccionado(null);
+  }
+
+  setSeleccionado(d.estado);
+}}
                 style={{
                   textAlign: "left",
                   background: estaSeleccionado
@@ -410,43 +465,111 @@ function AnalisisMigracion({
                 marginTop: 24,
               }}
             >
-              {desglose.map(d => {
-                const mismoEstado =
-                  d.estado === activo.estado;
 
-                return (
-                  <div key={d.estado}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        fontSize: 13,
-                        marginBottom: 8,
-                      }}
-                    >
-                      <span>{d.estado}</span>
+{desglose.map(d => {
+  const mismoEstado =
+    d.estado === activo.estado;
 
-                      <strong style={{ whiteSpace: "nowrap" }}>
-                        {nf.format(d.cantidad)}
-                        {" · "}
-                        {porcentaje(
-                          d.cantidad,
-                          totalSeleccionado
-                        )}
-                      </strong>
-                    </div>
+  const estaSeleccionado =
+    origenSeleccionado === d.estado;
 
-                    <Barra
-                      valor={d.cantidad}
-                      total={totalSeleccionado}
-                      color={
-                        mismoEstado ? "#16a34a" : "#f59e0b"
-                      }
-                    />
-                  </div>
-                );
-              })}
+  return (
+    <button
+      key={d.estado}
+      type="button"
+      aria-pressed={estaSeleccionado}
+      onClick={() =>
+        setOrigenSeleccionado(
+          estaSeleccionado
+            ? null
+            : d.estado
+        )
+      }
+      style={{
+        width: "100%",
+        textAlign: "left",
+        background: estaSeleccionado
+          ? "#f0fdf4"
+          : "#fff",
+        border: estaSeleccionado
+          ? "2px solid #16a34a"
+          : "1px solid #e2e8f0",
+        borderRadius: 10,
+        padding: 13,
+        cursor: "pointer",
+        color: "#0f172a",
+        transition: "background 0.2s ease",
+      }}
+    >
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 10,
+          fontSize: 13,
+          marginBottom: 8,
+          alignItems: "center",
+        }}
+      >
+
+        <span
+          style={{
+            fontWeight: estaSeleccionado
+              ? 700
+              : 400,
+            color: estaSeleccionado
+              ? "#166534"
+              : "#0f172a",
+          }}
+        >
+          {d.estado}
+        </span>
+
+        <strong
+          style={{
+            whiteSpace: "nowrap",
+          }}
+        >
+          {nf.format(d.cantidad)}
+          {" · "}
+          {porcentaje(
+            d.cantidad,
+            totalSeleccionado
+          )}
+        </strong>
+
+      </div>
+
+      <Barra
+        valor={d.cantidad}
+        total={totalSeleccionado}
+        color={
+          estaSeleccionado
+            ? "#16a34a"
+            : mismoEstado
+              ? "#16a34a"
+              : "#f59e0b"
+        }
+      />
+
+      {estaSeleccionado && (
+        <div
+          style={{
+            marginTop: 9,
+            fontSize: 11,
+            fontWeight: 600,
+            color: "#166534",
+          }}
+        >
+          ✓ Seleccionado para acción comercial
+        </div>
+      )}
+
+    </button>
+  );
+})}
+
             </div>
 
             <div
@@ -516,28 +639,64 @@ function AnalisisMigracion({
               </span>
             </div>
           </>
+
         ) : (
           <p>No hay farmacias para el período elegido.</p>
         )}
       </section>
+
+      {/* =====================================
+          ACCIÓN COMERCIAL
+      ===================================== */}
+
+      {process.env.NODE_ENV === "development" && (
+        <AccionComercial
+            key={JSON.stringify([
+              desde,
+              hasta,
+              vista,
+              activo?.estado ?? null,
+              origenActivo?.estado ?? null,
+            ])}
+            desde={desde}
+            hasta={hasta}
+            vista={
+              vista === "comercial"
+                ? "estado"
+                : "ciclo"
+            }
+            origen={origenActivo?.estado ?? null}
+            destino={activo?.estado ?? null}
+            cantidadClientes={cantidadClientesAccion}
+            reporteVigente={reporteVigente}
+          />
+      )}
+
     </div>
   );
 }
 
+
 export default function ReporteRetencionPage() {
   const {
-    data,
-    periodos,
-    desde,
-    hasta,
-    setDesde,
-    setHasta,
-    recargar,
-    loading,
-    error,
-  } = useRetencion();
+  data,
+  periodos,
+  desde,
+  hasta,
+  setDesde,
+  setHasta,
+  recargar,
+  loading,
+  error,
+  reporteVigente,
+} = useRetencion();
 
-  const [vista, setVista] = useState<Vista>("comercial");
+  const [vista, setVista] =
+  useState<VistaReporte>("comercial");
+
+const esMatriz =
+  vista === "comercial_matriz" ||
+  vista === "ciclo_matriz";
 
   const resumen = useMemo(() => {
     if (!data) return null;
@@ -661,64 +820,90 @@ export default function ReporteRetencionPage() {
             />
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              marginTop: 28,
-              flexWrap: "wrap",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setVista("comercial")}
-              style={{
-                padding: "11px 18px",
-                borderRadius: 8,
-                cursor: "pointer",
-                border: "none",
-                background:
-                  vista === "comercial"
-                    ? "#0f172a"
-                    : "#e2e8f0",
-                color:
-                  vista === "comercial"
-                    ? "#fff"
-                    : "#334155",
-              }}
-            >
-              Estados comerciales
-            </button>
 
-            <button
-              type="button"
-              onClick={() => setVista("ciclo")}
-              style={{
-                padding: "11px 18px",
-                borderRadius: 8,
-                cursor: "pointer",
-                border: "none",
-                background:
-                  vista === "ciclo"
-                    ? "#0f172a"
-                    : "#e2e8f0",
-                color:
-                  vista === "ciclo"
-                    ? "#fff"
-                    : "#334155",
-              }}
-            >
-              Ciclos de consumo
-            </button>
-          </div>
 
-          <AnalisisMigracion
-            key={`${vista}-${desde}-${hasta}`}
-            clientes={data}
-            desde={desde}
-            hasta={hasta}
-            vista={vista}
-          />
+
+{/* =====================================
+    NAVEGACIÓN ENTRE VISTAS
+===================================== */}
+
+<div
+  style={{
+    display: "flex",
+    gap: 10,
+    marginTop: 28,
+    marginBottom: 22,
+    flexWrap: "wrap",
+  }}
+>
+  {SOLAPAS.map(solapa => {
+    const activa = vista === solapa.id;
+
+    return (
+      <button
+        key={solapa.id}
+        type="button"
+        aria-pressed={activa}
+        onClick={() => setVista(solapa.id)}
+        style={{
+          padding: "11px 18px",
+          borderRadius: 8,
+          cursor: "pointer",
+          border: "1px solid transparent",
+          fontFamily: "inherit",
+          fontSize: 13,
+          fontWeight: activa ? 600 : 500,
+          background: activa
+            ? "#0f172a"
+            : "#e2e8f0",
+          color: activa
+            ? "#ffffff"
+            : "#334155",
+          transition: "all 0.15s ease",
+        }}
+      >
+        {solapa.label}
+      </button>
+    );
+  })}
+</div>
+
+{/* =====================================
+    CONTENIDO DE LA VISTA SELECCIONADA
+===================================== */}
+
+{reporteVigente && !loading && (
+  esMatriz ? (
+
+    <MatrizMigracion
+      key={`${vista}-${desde}-${hasta}`}
+      clientes={data}
+      desde={desde}
+      hasta={hasta}
+      vista={
+        vista === "comercial_matriz"
+          ? "estado"
+          : "ciclo"
+      }
+    />
+
+  ) : (
+
+    <AnalisisMigracion
+      key={`${vista}-${desde}-${hasta}`}
+      clientes={data}
+      desde={desde}
+      hasta={hasta}
+      vista={
+        vista === "comercial"
+          ? "comercial"
+          : "ciclo"
+      }
+      reporteVigente={reporteVigente}
+    />
+
+  )
+)}
         </>
       )}
     </div>

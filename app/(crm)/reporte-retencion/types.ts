@@ -28,3 +28,47 @@ export interface ClienteMigracion {
 
   movimiento_compra: string;
 }
+// ==========================================
+// GENERAR ACCIÓN COMERCIAL
+// ==========================================
+
+export type VistaAccion = "estado" | "ciclo";
+
+export interface SeleccionAccion {
+  desde: string;
+  hasta: string;
+  vista: VistaAccion;
+  origen: string;
+  destino: string;
+}
+
+export interface FarmaciaContacto {
+  codigo_cliente_nuevo: string;
+  nombre_farmacia: string;
+  telefono: string | null;
+  direccion: string | null;
+  tiene_telefono: boolean;
+}
+
+export interface ClienteAccion extends ClienteMigracion {
+  tiene_contacto: boolean;
+  cantidad_farmacias: number;
+  farmacias_con_telefono: number;
+  farmacias: FarmaciaContacto[];
+}
+
+export interface ResumenAccion {
+  clientes_historicos: number;
+  clientes_con_coincidencia: number;
+  clientes_sin_coincidencia: number;
+  farmacias_asociadas: number;
+  farmacias_con_telefono: number;
+  farmacias_sin_telefono: number;
+  cobertura_telefonica: number;
+}
+
+export interface ResultadoAccion {
+  seleccion: SeleccionAccion;
+  resumen: ResumenAccion;
+  clientes: ClienteAccion[];
+}
